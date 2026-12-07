@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% block title %}核查 #{{ check.id }} · 行道树普查核对系统{% endblock %}
+
+{% macro kv_table(values, columns) %}
+<table class="kv-table">
+  <tbody>
+    {% for col in columns %}
+    <tr>
+      <th>{{ col }}</th>
+      <td>{{ values.get(col, "") | ws }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+
+{% block content %}
+<div class="detail-head" id="check-detail" data-check-id="{{ check.id }}" data-status="{{ check.status }}">
+  <div>
+    <a class="back-link" href="/">← 返回工作台</a>
+    <h1>核查结论 <span class="muted">#{{ check.id }}</span></h1>
+  </div>
+  <div class="detail-actions">
+    <a class="btn btn-outline" href="/checks/{{ check.id }}/report.csv">⬇ 导出核对报告 CSV</a>
+    {% if eligible_now %}
+      <a class="btn btn-success btn-lg" href="/release/current-dbf">✅ 放行并下载当前回传表</a>
+    {% endif %}
+  </div>
+</div>
+
+<div class="card check-meta-card">
+  <dl class="meta-grid meta-grid-wide">
+    <dt>核查状态</dt>
+    <dd>
+      {% if check.status == 'done' %}
+        {% if check.consistent == 1 %}<span class="badge badge-ok badge-lg">全部一致</span>
+        {% else %}<span class="badge badge-bad badge-lg">存在差异，不予放行</span>{% endif %}
+      {% elif check.status == 'running' %}<span class="badge badge-running badge-lg">核查进行中…</span>
+      {% else %}<span class="badge badge-failed badge-lg">核查失败</span>{% endif %}
+    </dd>
+    <dt>交接有效性</dt>
+    <dd>
+      {% if check.current %}<span class="badge badge-current">与两份现行表一致</span>
+      {% else %}<span class="badge badge-stale">基于旧版表 · 结果保留供复核 · 不可放行</span>{% endif %}
+    </dd>
+    <dt>唯一树号列</dt><dd><code>{{ check.key_column }}</code></dd>
+    <dt>发起 / 完成</dt><dd>{{ check.created_at }}{% if check.finished_at %} → {{ check.finished_at }}（{{ check.duration_ms }} ms）{% endif %}</dd>
+    <dt>CSV 版本</dt><dd>#{{ check.csv_version_id }} {{ check.csv_filename }} <code>{{ check.csv_sha_short }}</code></dd>
+    <dt>DBF 版本</dt><dd>#{{ check.dbf_version_id }} {{ check.dbf_filename }} <code>{{ check.dbf_sha_short }}</code></dd>
+  </dl>
+
+  {% if not check.current and check.status == 'done' %}
+  <div class="banner banner-stale">
+    ⚠️ 任一表现行版本已换报，旧交接已撤下。本核查结果按要求保留供复核，
+    但<strong>只有与当前两份表一致的新核查</strong>才能开放下载；请回工作台对现行表重新核查。
+  </div>
+  {% endif %}
+  {% if check.status == 'running' %}
+  <div class="banner banner-info">核查正在后台执行，本页将自动刷新……<span class="spinner"></span></div>
+  {% endif %}
+  {% if check.status == 'failed' %}
+  <div class="banner banner-error">
+    <strong>核查未能完成：</strong>
+    <pre class="error-pre">{{ check.error }}</pre>
+  </div>
+  {% endif %}
+  {% if eligible_now %}
+  <div class="banner banner-ok">
+    ✅ 本核查与两份现行表完全一致（无缺失 / 多出 / 不符 / 重复 / 解码错误），
+    当前回传表下载已开放。
+  </div>
+  {% endif %}
+</div>
+
+{% if result %}
+{% set s = result.stats %}
+
+<section class="card">
+  <div class="card-head"><h2>核对总览</h2></div>
+  <div class="stat-grid">
+    <div class="stat"><span class="stat-num">{{ s.csv_data_rows }}</span><span class="stat-label">CSV 数据行</span></div>
+    <div class="stat"><span class="stat-num">{{ s.dbf_records_total }}</span><span class="stat-label">DBF 记录（含标删）</span></div>
+    <div class="stat"><span class="stat-num">{{ s.dbf_active_rows }}</span><span class="stat-label">DBF 活跃行</span></div>
+    <div class="stat"><span class="stat-num">{{ s.dbf_deleted_rows }}</span><span class="stat-label">标删行</span></div>
+    <div class="stat stat-ok"><span class="stat-num">{{ s.matched_keys }}</span><span class="stat-label">已对上树号</span></div>
+    <div class="stat {{ 'stat-bad' if s.missing_count else '' }}"><span class="stat-num">{{ s.missing_count }}</span><span class="stat-label">缺失（含标删）</span></div>
+    <div class="stat {{ 'stat-bad' if s.extra_count else '' }}"><span class="stat-num">{{ s.extra_count }}</span><span class="stat-label">多出</span></div>
+    <div class="stat {{ 'stat-bad' if s.field_diff_count else '' }}"><span class="stat-num">{{ s.field_diff_count }}</span><span class="stat-label">字段不符处</span></div>
+    <div class="stat {{ 'stat-bad' if s.duplicate_key_count else '' }}"><span class="stat-num">{{ s.duplicate_key_count }}</span><span class="stat-label">活跃重复树号组</span></div>
+    <div class="stat {{ 'stat-bad' if s.decode_error_count else '' }}"><span class="stat-num">{{ s.decode_error_count }}</span><span class="stat-label">解码失败物理行</span></div>
+  </div>
+  <p class="fine">
+    缺失细分：回传表完全无此树 {{ s.absent_missing_count }} 棵；DBF 标删按缺失 {{ s.deleted_missing_count }} 棵。
+    比较时已忽略两表文本末尾的 ASCII 空格；页面中 <span class="ws-demo">␠</span> 表示被忽略的末尾空格。
+    {% if s.csv_duplicate_key_count %}<br><span class="text-warn">提示：原始 CSV 自身有 {{ s.csv_duplicate_key_count }} 组重复树号，已在报告中标注。</span>{% endif %}
+    {% if s.csv_ragged_rows %}<br><span class="text-warn">提示：CSV 有 {{ s.csv_ragged_rows }} 行字段数与表头不一致。</span>{% endif %}
+  </p>
+</section>
+
+{% if not result.columns.columns_match %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-danger">列结构不一致（阻塞放行）</h2></div>
+  <p>仅 CSV 有的列：<code>{{ result.columns.only_in_csv | join('、') or '—' }}</code></p>
+  <p>仅 DBF 有的列：<code>{{ result.columns.only_in_dbf | join('、') or '—' }}</code></p>
+  <p class="fine">任务约定两表使用相同列名、字段均为文本；请确认导出模板后重新报送。</p>
+</section>
+{% endif %}
+
+{% if result.decode_errors %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-danger">① DBF 无法解码的物理行（{{ result.decode_errors | length }} 行）</h2></div>
+  <p class="hint">以下记录无法按 GB18030 严格解码，未参与比对；请在 GIS 侧检查编码/损坏后重新回传。物理行号为数据记录序号（从 1 开始）。</p>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>DBF 物理行</th><th>树号</th><th>偏移</th><th>标删标记</th><th>出错字段</th><th>字节十六进制</th><th>错误说明</th></tr></thead>
+      <tbody>
+      {% for err in result.decode_errors %}
+        {% for e in err.errors %}
+        <tr>
+          <td><span class="row-num">{{ err.physical_row }}</span></td>
+          <td>{% if err.key %}<code>{{ err.key }}</code>{% else %}<span class="muted">树号列不可解码</span>{% endif %}</td>
+          <td class="nowrap">{{ err.offset }}</td>
+          <td>{{ '是（*）' if err.deleted else '否' }}</td>
+          <td>{{ e.field or '（记录级）' }}</td>
+          <td><code class="hex">{{ e.hex }}</code></td>
+          <td class="break-all">{{ e.error }}</td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if result.missing %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-danger">② 缺失的树（CSV 有、现行回传活跃行无；{{ result.missing | length }} 棵）</h2></div>
+  {% for item in result.missing %}
+  <article class="tree-item">
+    <div class="tree-item-head">
+      <h3>树号 <code>{{ item.key }}</code></h3>
+      <span class="badge {{ 'badge-bad' if item.reason == 'absent' else 'badge-warn' }}">
+        {{ '回传表无此树' if item.reason == 'absent' else 'DBF 标删行·按缺失' }}
+      </span>
+    </div>
+    <p class="hint">{{ item.reason_text }}</p>
+    <div class="tree-columns">
+      <div>
+        <h4>CSV 原始值（物理行 {{ item.csv_rows | map(attribute='physical_row') | join(', ') }}）</h4>
+        {% for r in item.csv_rows %}{{ kv_table(r["values"], result.columns.csv_headers) }}{% endfor %}
+      </div>
+      {% if item.dbf_deleted_rows %}
+      <div>
+        <h4>DBF 标删行原值（物理行 {{ item.dbf_deleted_rows | map(attribute='physical_row') | join(', ') }}）</h4>
+        {% for r in item.dbf_deleted_rows %}{{ kv_table(r["values"], result.columns.dbf_headers) }}{% endfor %}
+      </div>
+      {% endif %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if result.extra %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-danger">③ 多出的树（DBF 活跃行有、CSV 无；{{ result.extra | length }} 条）</h2></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>树号</th><th>DBF 物理行</th><th>DBF 原值（各字段）</th></tr></thead>
+      <tbody>
+      {% for item in result.extra %}
+        <tr>
+          <td><code>{{ item.key }}</code></td>
+          <td><span class="row-num">{{ item.dbf_row.physical_row }}</span></td>
+          <td>{{ kv_table(item.dbf_row["values"], result.columns.dbf_headers) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+{% if result.duplicates %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-warn">④ 活跃行重复树号（{{ result.duplicates | length }} 组，单独报出）</h2></div>
+  {% for dup in result.duplicates %}
+  <article class="tree-item">
+    <div class="tree-item-head">
+      <h3>树号 <code>{{ dup.key }}</code></h3>
+      <span class="badge badge-warn">活跃行出现 {{ dup.row_count }} 次：物理行 {{ dup.rows | map(attribute='physical_row') | join('、') }}</span>
+    </div>
+    <div class="tree-columns">
+      {% for r in dup.rows %}
+      <div>
+        <h4>DBF 物理行 {{ r.physical_row }} 原值</h4>
+        {{ kv_table(r["values"], result.columns.dbf_headers) }}
+      </div>
+      {% endfor %}
+    </div>
+  </article>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if result.mismatches %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-danger">⑤ 字段不符（忽略末尾 ASCII 空格后仍不同；{{ result.mismatches | length }} 组 / {{ s.field_diff_count }} 处）</h2></div>
+  <div class="table-wrap">
+    <table class="data-table diff-table">
+      <thead><tr><th>树号</th><th>CSV 行</th><th>DBF 行</th><th>字段</th><th>CSV 原值</th><th>DBF 原值</th></tr></thead>
+      <tbody>
+      {% for group in result.mismatches %}
+        {% for d in group.fields %}
+        <tr>
+          {% if loop.first %}
+          <td rowspan="{{ group.fields | length }}"><code>{{ group.key }}</code></td>
+          <td rowspan="{{ group.fields | length }}" class="nowrap">{{ group.csv_physical_row }}</td>
+          <td rowspan="{{ group.fields | length }}" class="nowrap">{{ group.dbf_physical_row }}</td>
+          {% endif %}
+          <td>
+            <strong>{{ d.column }}</strong>
+            {% if d.truncated %}<span class="badge badge-warn" title="回传归一化值是 CSV 原值的前缀">疑似截短</span>{% endif %}
+          </td>
+          <td class="raw-cell">{{ d.csv_raw | ws }}</td>
+          <td class="raw-cell">{{ d.dbf_raw | ws }}</td>
+        </tr>
+        {% endfor %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="fine">对比使用归一化值（仅去掉末尾 U+0020）；两侧原值原样展示，<span class="ws-demo">␠</span> 标记末尾空格。</p>
+</section>
+{% endif %}
+
+{% if result.csv_duplicates %}
+<section class="card issue-section">
+  <div class="card-head"><h2 class="text-warn">附：原始 CSV 重复树号（{{ result.csv_duplicates | length }} 组，供复核）</h2></div>
+  <ul>
+    {% for d in result.csv_duplicates %}
+    <li>树号 <code>{{ d.key }}</code> 出现于 CSV 物理行 {{ d.physical_rows | join('、') }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if result.consistent %}
+<section class="card all-clear">
+  <h2>🎉 全部一致</h2>
+  <p>两份现行表按 <code>{{ result.key_column }}</code> 核对，未发现缺失、多出、字段不符、活跃重复或解码失败。</p>
+  {% if eligible_now %}
+    <a class="btn btn-success btn-lg" href="/release/current-dbf">✅ 开放下载当前回传表（入仓）</a>
+  {% else %}
+    <p class="text-warn">但该核查对应的版本对不是当前现行表（已换报），不能用于放行；请回工作台重新核查现行表。</p>
+  {% endif %}
+</section>
+{% else %}
+<section class="card all-clear all-bad">
+  <h2>⚠️ 核对未通过</h2>
+  <p>请按上述清单在 GIS/原始台账侧更正后重新报送；任一侧换报都会撤下旧交接，需重新核查。可先导出 CSV 报告用于线下复核。</p>
+  <a class="btn btn-outline" href="/checks/{{ check.id }}/report.csv">⬇ 导出本结论 CSV 报告</a>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

@@ -1,0 +1,29 @@
+services:
+  census-web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: census-tree-reconcile:latest
+    container_name: census-tree-reconcile
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      CENSUS_DATA_DIR: /app/data
+      PORT: "8000"
+    volumes:
+      - census-data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; r=urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5); sys.exit(0 if r.status == 200 else 1)"
+      interval: 10s
+      timeout: 8s
+      start_period: 6s
+      retries: 5
+
+volumes:
+  census-data:
+    name: census-tree-reconcile-data

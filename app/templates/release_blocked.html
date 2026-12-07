@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}下载未开放 · 行道树普查核对系统{% endblock %}
+{% block content %}
+<section class="card release-blocked-page">
+  <div class="release-icon big">🔒</div>
+  <h1>当前回传表下载尚未开放</h1>
+  <p class="hero-sub">{{ state.release.reason }}</p>
+  <p class="fine">
+    放行条件：存在一条<strong>已完成且全部一致</strong>的核查，并且它引用的 CSV/DBF
+    版本正是当前两份现行表。旧交接的核查即使曾经一致，换报后也不能放行。
+  </p>
+  <div class="btn-row center">
+    <a class="btn btn-primary btn-lg" href="/">返回核对工作台</a>
+    {% if state.checks %}
+      <a class="btn btn-outline" href="/checks/{{ state.checks[0].id }}">查看最近核查 #{{ state.checks[0].id }}</a>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

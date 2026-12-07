@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}行道树普查核对系统{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="/">
+      <span class="brand-mark">🌳</span>
+      <span>
+        <strong>行道树普查核对系统</strong>
+        <small>UTF-8 CSV × GB18030 DBF · 唯一树号核对 · SQLite 留痕</small>
+      </span>
+    </a>
+    <nav class="topnav">
+      <a href="/">核对工作台</a>
+      <a href="/samples/sample_original_utf8.csv">样例 CSV</a>
+      <a href="/samples/sample_return_with_issues_gb18030.dbf">差异样例 DBF</a>
+      <a href="/samples/sample_return_clean_gb18030.dbf">一致样例 DBF</a>
+    </nav>
+  </div>
+</header>
+
+<main class="container page">
+  {% block content %}{% endblock %}
+</main>
+
+<footer class="footer">
+  <div class="container">
+    <span>行道树普查入仓前核对 · 所有上传原始字节与核查结论保存在服务端 SQLite</span>
+    <span class="muted">规则：标删行按缺失 · 活跃重复树号单独报 · 忽略末尾 ASCII 空格 · 解码失败报物理行</span>
+  </div>
+</footer>
+
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
